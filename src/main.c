@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 char *fgets(int size;char s[restrict size], int size, FILE *restrict stream);
 
