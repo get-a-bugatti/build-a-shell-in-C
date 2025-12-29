@@ -16,7 +16,7 @@ int main(int argc, char *argv[]) {
     fgets(command, sizeof(command), stdin);
     command[strlen(command) - 1] = '\0';
 
-    if (command == "exit") {
+    if (strcmp(command, "exit") == 0) {
       break;
     }
 
