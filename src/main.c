@@ -9,13 +9,20 @@ int main(int argc, char *argv[]) {
   setbuf(stdout, NULL);
 
   // TODO: Uncomment the code below to pass the first stage
-  printf("$ ");
+  while (true) {
+    printf("$ ");
 
-  char command[100];
-  fgets(command, sizeof(command), stdin);
+    char command[100];
+    fgets(command, sizeof(command), stdin);
+    command[strlen(command) - 1] = '\0';
 
-  command[strlen(command) - 1] = '\0';
-  printf("%s: command not found\n", command);
+    if (command == "exit") {
+      break;
+    }
+
+    printf("%s: command not found\n", command);
+  }
+  
 
   return 0;
 }
