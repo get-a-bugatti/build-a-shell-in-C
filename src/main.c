@@ -65,7 +65,7 @@ int main(int argc, char *argv[]) {
     } else if (strcmp(command, "exit") == 0)  {
       break;
     } else {
-      printf("Unrecognized command.\n");
+      printf("%s : command not found\n", input_buffer->buffer);
     }
   }
   
