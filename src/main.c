@@ -49,7 +49,7 @@ InputResult capture_input(InputBuffer* input_buffer) {
 
       while ((arg = strtok(NULL, " ")) != NULL) {
         if (strcmp(arg, "echo") == 0 || strcmp(arg, "exit") == 0 || strcmp(arg, "type") == 0) {
-          printf("%s is a shell built in\n", arg);
+          printf("%s is a shell builtin\n", arg);
         } else {
           printf("%s: not found\n", arg);
         }
