@@ -4,7 +4,7 @@
 #include <stdbool.h>
 
 # define BUFFER_MAX_SIZE 128
-
+# define ARGS_MAX 32
 
 typedef struct {
   char* buffer;
@@ -13,14 +13,10 @@ typedef struct {
 } InputBuffer;
 
 typedef enum {
+  INPUT_SUCCESS,
   INPUT_CAPTURE_ERROR,
-  INPUT_SUCCESS
+  INPUT_NO_COMMAND
 } InputResult;
-
-
-void exec_echo(char* buffer) {
-  printf("%s\n", buffer);
-}
 
 InputBuffer* newInputBuffer() {
   InputBuffer* input_buffer = (InputBuffer*)malloc(sizeof(InputBuffer));
@@ -37,6 +33,31 @@ InputResult capture_input(InputBuffer* input_buffer) {
     }
 
     input_buffer->buffer[strlen(input_buffer->buffer) - 1] = '\0';
+
+    char* command = strtok(input_buffer->buffer, " ");
+
+    if (command == NULL) {
+      return INPUT_NO_COMMAND;
+    }
+
+    if (strcmp(command, "echo") == 0) {
+      printf("%s\n", input_buffer->buffer + strlen(command) + 1);
+    } else if (strcmp(command, "exit") == 0)  {
+      exit(EXIT_SUCCESS);
+    } else if (strcmp(command, "type") == 0) {
+      char* arg;
+
+      while ((arg = strtok(NULL, " ")) != NULL) {
+        if (strcmp(arg, "echo") == 0 || strcmp(arg, "exit") == 0 || strcmp(arg, "type") == 0) {
+          printf("%s is a shell built in\n", arg);
+        } else {
+          printf("%s: not found\n", arg);
+        }
+      }      
+    } else {
+      printf("%s: command not found\n", input_buffer->buffer);
+    }
+
     return INPUT_SUCCESS;
 }
 
@@ -45,30 +66,23 @@ int main(int argc, char *argv[]) {
   // Flush after every printf
   setbuf(stdout, NULL);
 
-  // TODO: Uncomment the code below to pass the first stage
   InputBuffer* input_buffer = newInputBuffer();
 
   while (true) {
     printf("$ ");
 
     switch(capture_input(input_buffer)) {
+      case INPUT_SUCCESS:
+        continue;
       case INPUT_CAPTURE_ERROR:
-        printf("Error reading input from stdin.");
+        printf("Error reading input from stdin.\n");
+        break;
+      case INPUT_NO_COMMAND:
+        printf("Please enter a command.\n");
         break;
     }
-
-    // Check "echo".
-    char* command = strtok(input_buffer->buffer, " ");
-
-    if (strcmp(command, "echo") == 0) {
-      printf("%s\n", input_buffer->buffer + strlen(command) + 1);
-    } else if (strcmp(command, "exit") == 0)  {
-      break;
-    } else {
-      printf("%s: command not found\n", input_buffer->buffer);
-    }
-  }
   
+  }
   free(input_buffer->buffer);
   free(input_buffer);
 
