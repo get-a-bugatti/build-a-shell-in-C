@@ -2,14 +2,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define BUFFER_MAX_SIZE 128
 #define ARGS_MAX 32
 
 #ifdef _WIN32
-#include <io.h>
-#define F_OK 0
-#define DELIM ";"
+//..
 #else
 #include <unistd.h>
 #define DELIM ":"
@@ -22,7 +21,7 @@ char *build_fpath(const char *dir, const char *file) {
   char *result = malloc(len);
 
 #ifdef _WIN32
-  snprintf(result, len, "%s\\%s", dir, file);
+//..
 #else
   snprintf(result, len, "%s/%s", dir, file);
 #endif
@@ -33,21 +32,7 @@ char *build_fpath(const char *dir, const char *file) {
 int is_executable(const char *abs_filepath) {
 
 #ifdef _WIN32
-  if (_access(abs_filepath, F_OK) != 0) {
-    return -1;
-  }
-
-  const char *ext = strrchr(abs_filepath, ".");
-  if (!ext)
-    return -1;
-
-  if (strcmp(ext, ".exe") || strcmp(ext, ".bat") || strcmp(ext, ".com") ||
-      strcmp(ext, ".cmd")) {
-    return 0;
-  } else {
-    return -1;
-  }
-
+ // no need to check.
 #else
   return access(abs_filepath, X_OK);
 #endif
@@ -74,7 +59,7 @@ InputBuffer *newInputBuffer() {
   return input_buffer;
 }
 
-bool traversePath(const char* arg) {
+char* traversePathForFile(const char* arg) { // two reasons to traverse path - type and just running execs
   char* path_copy = strdup(path);
   if (!path_copy) return false;
 
@@ -84,22 +69,22 @@ bool traversePath(const char* arg) {
   while (binpath != NULL) {
     char* fullpath = build_fpath(binpath, arg);
     if (is_executable(fullpath) == 0) {
-      printf("%s is %s\n", arg, fullpath);
-      return true;
+      free(path_copy);
+      return fullpath;
     }
 
     binpath = strtok_r(NULL, DELIM, &saveptr);
   }
 
-  return false;
+  return NULL;
 }
 
 InputResult capture_input(InputBuffer *input_buffer) {
   if (fgets(input_buffer->buffer, input_buffer->buffer_length, stdin) == NULL) {
     return INPUT_CAPTURE_ERROR;
   }
-
   input_buffer->buffer[strlen(input_buffer->buffer) - 1] = '\0';
+
 
   char* saveptr;
   char *arg = strtok_r(input_buffer->buffer, " ", &saveptr);
@@ -108,8 +93,10 @@ InputResult capture_input(InputBuffer *input_buffer) {
     return INPUT_NO_COMMAND;
   }
 
+
   if (strcmp(arg, "echo") == 0) { // execute 'echo'
     printf("%s\n", input_buffer->buffer + strlen(arg) + 1);
+    return INPUT_SUCCESS;
   } 
   else if (strcmp(arg, "exit") == 0) { // execute 'exit
     exit(EXIT_SUCCESS);
@@ -117,7 +104,7 @@ InputResult capture_input(InputBuffer *input_buffer) {
   else if (strcmp(arg, "type") == 0) { // execute `type`
 
     while ((arg = strtok_r(NULL, " ", &saveptr)) != NULL) { // loops thru `args` for `type`.
-      if (
+      if (                                         // either shell built-in
           strcmp(arg, "echo") == 0 ||
           strcmp(arg, "exit") == 0 ||
           strcmp(arg, "type") == 0
@@ -125,17 +112,46 @@ InputResult capture_input(InputBuffer *input_buffer) {
         printf("%s is a shell builtin\n", arg);
       } 
       else {
-        // Check in PATH's bin locations.
-        if (!(traversePath(arg))) {
+        char* pathfile = traversePathForFile(arg); // or, somewhere in PATH, user-made , so, check for file = argname in PATH.
+        
+        if (pathfile) {
+          printf("%s is %s\n", arg, pathfile);
+        }
+        else {
           printf("%s: not found\n", arg);
         }
       }
     }
+
+    return INPUT_SUCCESS;
   } else {
-    printf("%s: command not found\n", input_buffer->buffer);
+
+    // check in PATH if command exists.
+    char* pathfile = traversePathForFile(arg);
+    if (!pathfile) return INPUT_NO_COMMAND;
+
+    char* args[ARGS_MAX];
+    int argc = 0;
+
+    // First arg is fullpath to first-argument.
+    args[argc++] = pathfile;
+
+    char* arg = strtok_r(NULL, " ", &saveptr);
+    while (arg != NULL && argc < ARGS_MAX) { // loops thru `args`.
+      args[argc++] = arg;
+      arg = strtok_r(NULL, " ", &saveptr);
+    }
+
+    args[argc] = NULL;
+
+    // Exec filepath to path for arg (pathfile).
+    execv(args[0], args);
+    perror("execv failed");
+
+    return INPUT_SUCCESS;
   }
 
-  return INPUT_SUCCESS;
+  return INPUT_NO_COMMAND;
 }
 
 int main(int argc, char *argv[]) {
@@ -155,7 +171,7 @@ int main(int argc, char *argv[]) {
       printf("Error reading input from stdin.\n");
       break;
     case INPUT_NO_COMMAND:
-      printf("Please enter a command.\n");
+      printf("%s: command not found\n", input_buffer->buffer);
       break;
     }
   }
