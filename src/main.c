@@ -30,8 +30,7 @@ char *build_fpath(const char *dir, const char *file) {
   return result;
 }
 
-int is_executable(const char *dir, const char *file) {
-  const char *abs_filepath = build_fpath(dir, file);
+int is_executable(const char *abs_filepath) {
 
 #ifdef _WIN32
   if (_access(abs_filepath, F_OK) != 0) {
@@ -83,8 +82,9 @@ bool traversePath(const char* arg) {
   char *binpath = strtok_r(path_copy, DELIM, &saveptr);
 
   while (binpath != NULL) {
-    if (is_executable(binpath, arg) == 0) {
-      printf("%s is %s\n", arg, binpath);
+    char* fullpath = build_fpath(binpath, arg);
+    if (is_executable(fullpath) == 0) {
+      printf("%s is %s\n", arg, fullpath);
       return true;
     }
 
