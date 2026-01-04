@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 
 #define BUFFER_MAX_SIZE 128
 #define ARGS_MAX 32
@@ -134,7 +136,7 @@ InputResult capture_input(InputBuffer *input_buffer) {
     int argc = 0;
 
     // First arg is fullpath to first-argument.
-    args[argc++] = pathfile;
+    args[argc++] = arg;
 
     char* arg = strtok_r(NULL, " ", &saveptr);
     while (arg != NULL && argc < ARGS_MAX) { // loops thru `args`.
@@ -145,8 +147,20 @@ InputResult capture_input(InputBuffer *input_buffer) {
     args[argc] = NULL;
 
     // Exec filepath to path for arg (pathfile).
-    execv(args[0], args);
-    perror("execv failed");
+
+    pid_t pid = fork();
+
+    if (pid == 0) {
+      execv(pathfile, args);
+      perror("execv");
+      exit(1);
+    } 
+    else if (pid > 0) {
+      waitpid(pid, NULL, 0);
+    } 
+    else {
+      perror("fork");
+    }
 
     return INPUT_SUCCESS;
   }
