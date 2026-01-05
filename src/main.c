@@ -40,6 +40,54 @@ int is_executable(const char *abs_filepath) {
 #endif
 }
 
+char* traversePathForFile(const char* arg) { // two reasons to traverse path - type and just running execs
+  char* path_copy = strdup(path);
+  if (!path_copy) return false;
+
+  char* saveptr;
+  char *binpath = strtok_r(path_copy, DELIM, &saveptr);
+
+  while (binpath != NULL) {
+    char* fullpath = build_fpath(binpath, arg);
+    if (is_executable(fullpath) == 0) {
+      free(path_copy);
+      return fullpath;
+    }
+
+    binpath = strtok_r(NULL, DELIM, &saveptr);
+  }
+
+  return NULL;
+}
+
+bool executeInPath(char** args, int argc) {
+  char* pathfile = traversePathForFile(args[0]);
+  if (!pathfile) return false;
+
+  pid_t pid = fork();
+
+  if (pid == 0) {
+    execv(pathfile, args);
+    perror("execv");
+    exit(1);
+  } 
+  else if (pid > 0) {
+    waitpid(pid, NULL, 0);
+  } 
+  else {
+    perror("fork");
+  }
+
+  return true;
+}
+
+typedef int (*builtin_func)(char **args, int argc);
+
+typedef struct {
+  const char* name;
+  builtin_func func;
+} BuiltInCommand;
+
 typedef struct {
   char *buffer;
   size_t buffer_length;
@@ -61,25 +109,61 @@ InputBuffer *newInputBuffer() {
   return input_buffer;
 }
 
-char* traversePathForFile(const char* arg) { // two reasons to traverse path - type and just running execs
-  char* path_copy = strdup(path);
-  if (!path_copy) return false;
-
-  char* saveptr;
-  char *binpath = strtok_r(path_copy, DELIM, &saveptr);
-
-  while (binpath != NULL) {
-    char* fullpath = build_fpath(binpath, arg);
-    if (is_executable(fullpath) == 0) {
-      free(path_copy);
-      return fullpath;
-    }
-
-    binpath = strtok_r(NULL, DELIM, &saveptr);
+int builtin_echo(char **args, int argc) {
+  for(int i = 0; i < argc; i++) {
+    printf("%s ", args[i]);
   }
-
-  return NULL;
+  printf("\n");
+  return 0;
 }
+
+int builtin_exit(char **args, int argc) {
+  exit(EXIT_SUCCESS);
+  return 1;
+}
+
+int builtin_type(char **args, int argc) {
+
+  for (int i = 1; i < argc; i++) {
+    if (                                         // either shell built-in
+        strcmp(args[i], "echo") == 0 ||
+        strcmp(args[i], "exit") == 0 ||
+        strcmp(args[i], "type") == 0
+      ) {
+      printf("%s is a shell builtin\n", args[i]);
+    } 
+    else {
+      char* pathfile = traversePathForFile(args[i]); // or, somewhere in PATH, user-made , so, check for file = argname in PATH.
+      
+      if (pathfile) {
+        printf("%s is %s\n", args[i], pathfile);
+      }
+      else {
+        printf("%s: not found\n", args[i]);
+      }
+    }
+  }
+}
+
+int builtin_pwd(char **args, int argc) {
+  char* cwd = getcwd(NULL, 0);
+
+  if (cwd == NULL) {
+    perror("getcwd");
+  } else {
+    printf("%s\n", cwd);
+  }
+}
+
+BuiltInCommand builtins[] = {
+    {"echo", builtin_echo},
+    {"exit", builtin_exit},
+    {"type", builtin_type},
+    {"pwd", builtin_pwd}
+};
+
+int len_builtins = sizeof(builtins) / sizeof(builtins[0]);
+
 
 InputResult capture_input(InputBuffer *input_buffer) {
   if (fgets(input_buffer->buffer, input_buffer->buffer_length, stdin) == NULL) {
@@ -90,81 +174,29 @@ InputResult capture_input(InputBuffer *input_buffer) {
 
   char* saveptr;
   char *arg = strtok_r(input_buffer->buffer, " ", &saveptr);
+  
+  char* args[ARGS_MAX];
+  int argc = 0;
 
-  if (arg == NULL) {
-    return INPUT_NO_COMMAND;
+  if (arg == NULL) return INPUT_NO_COMMAND;
+
+  while (arg != NULL && argc < ARGS_MAX) {
+    args[argc++] = arg; 
+    arg = strtok_r(NULL, " ", &saveptr);
+  }
+  args[argc] = NULL;
+
+  for(int i = 0; i < len_builtins; i++) {
+    if (strcmp(builtins[i].name, args[0]) == 0) {
+      builtins[i].func(args, argc);
+      return INPUT_SUCCESS;
+    }
   }
 
-
-  if (strcmp(arg, "echo") == 0) { // execute 'echo'
-    printf("%s\n", input_buffer->buffer + strlen(arg) + 1);
-    return INPUT_SUCCESS;
-  } 
-  else if (strcmp(arg, "exit") == 0) { // execute 'exit
-    exit(EXIT_SUCCESS);
-  } 
-  else if (strcmp(arg, "type") == 0) { // execute `type`
-
-    while ((arg = strtok_r(NULL, " ", &saveptr)) != NULL) { // loops thru `args` for `type`.
-      if (                                         // either shell built-in
-          strcmp(arg, "echo") == 0 ||
-          strcmp(arg, "exit") == 0 ||
-          strcmp(arg, "type") == 0
-        ) {
-        printf("%s is a shell builtin\n", arg);
-      } 
-      else {
-        char* pathfile = traversePathForFile(arg); // or, somewhere in PATH, user-made , so, check for file = argname in PATH.
-        
-        if (pathfile) {
-          printf("%s is %s\n", arg, pathfile);
-        }
-        else {
-          printf("%s: not found\n", arg);
-        }
-      }
-    }
-
-    return INPUT_SUCCESS;
-  } else {
-
-    // check in PATH if command exists.
-    char* pathfile = traversePathForFile(arg);
-    if (!pathfile) return INPUT_NO_COMMAND;
-
-    char* args[ARGS_MAX];
-    int argc = 0;
-
-    // First arg is fullpath to first-argument.
-    args[argc++] = arg;
-
-    char* arg = strtok_r(NULL, " ", &saveptr);
-    while (arg != NULL && argc < ARGS_MAX) { // loops thru `args`.
-      args[argc++] = arg;
-      arg = strtok_r(NULL, " ", &saveptr);
-    }
-
-    args[argc] = NULL;
-
-    // Exec filepath to path for arg (pathfile).
-
-    pid_t pid = fork();
-
-    if (pid == 0) {
-      execv(pathfile, args);
-      perror("execv");
-      exit(1);
-    } 
-    else if (pid > 0) {
-      waitpid(pid, NULL, 0);
-    } 
-    else {
-      perror("fork");
-    }
-
+  if (executeInPath(args, argc)) {
     return INPUT_SUCCESS;
   }
-
+  
   return INPUT_NO_COMMAND;
 }
 
