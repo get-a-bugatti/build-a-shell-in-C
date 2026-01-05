@@ -113,12 +113,14 @@ int builtin_echo(char **args, int argc);
 int builtin_exit(char **args, int argc);
 int builtin_type(char **args, int argc);
 int builtin_pwd(char **args, int argc);
+int builtin_cd(char **args, int argc);
 
 BuiltInCommand builtins[] = {
     {"echo", builtin_echo},
     {"exit", builtin_exit},
     {"type", builtin_type},
-    {"pwd", builtin_pwd}
+    {"pwd", builtin_pwd},
+    {"cd", builtin_cd}
 };
 
 int len_builtins = sizeof(builtins) / sizeof(builtins[0]);
@@ -170,6 +172,20 @@ int builtin_pwd(char **args, int argc) {
   } else {
     printf("%s\n", cwd);
   }
+
+  return 0;
+}
+
+int builtin_cd(char **args, int argc) {
+  if (argc > 2) {
+    printf("cd: too many arguments\n");
+    return 1;
+  }
+
+  if (chdir(args[1]) == -1) {
+    printf("cd: %s: No such file or directory\n", args[1]);
+  }
+  return 0;
 }
 
 InputResult capture_input(InputBuffer *input_buffer) {
