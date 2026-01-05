@@ -124,7 +124,7 @@ BuiltInCommand builtins[] = {
 int len_builtins = sizeof(builtins) / sizeof(builtins[0]);
 
 int builtin_echo(char **args, int argc) {
-  for(int i = 0; i < argc; i++) {
+  for(int i = 1; i < argc; i++) {
     printf("%s ", args[i]);
   }
   printf("\n");
@@ -150,7 +150,7 @@ int builtin_type(char **args, int argc) {
     if (isBuiltIn) {
       continue;
     }
-    
+
     char* pathfile = traversePathForFile(args[i]); // or, somewhere in PATH, user-made , so, check for file = argname in PATH.
     
     if (pathfile) {
