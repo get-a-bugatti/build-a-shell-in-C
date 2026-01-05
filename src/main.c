@@ -109,6 +109,20 @@ InputBuffer *newInputBuffer() {
   return input_buffer;
 }
 
+int builtin_echo(char **args, int argc);
+int builtin_exit(char **args, int argc);
+int builtin_type(char **args, int argc);
+int builtin_pwd(char **args, int argc);
+
+BuiltInCommand builtins[] = {
+    {"echo", builtin_echo},
+    {"exit", builtin_exit},
+    {"type", builtin_type},
+    {"pwd", builtin_pwd}
+};
+
+int len_builtins = sizeof(builtins) / sizeof(builtins[0]);
+
 int builtin_echo(char **args, int argc) {
   for(int i = 0; i < argc; i++) {
     printf("%s ", args[i]);
@@ -125,22 +139,25 @@ int builtin_exit(char **args, int argc) {
 int builtin_type(char **args, int argc) {
 
   for (int i = 1; i < argc; i++) {
-    if (                                         // either shell built-in
-        strcmp(args[i], "echo") == 0 ||
-        strcmp(args[i], "exit") == 0 ||
-        strcmp(args[i], "type") == 0
-      ) {
-      printf("%s is a shell builtin\n", args[i]);
-    } 
+    bool isBuiltIn = false;
+    for (int j = 0; j < len_builtins; j++) {
+      if (strcmp(args[i], builtins[j].name) == 0) {
+        printf("%s is a shell builtin\n", args[i]);
+        isBuiltIn = true;
+      }   
+    }
+
+    if (isBuiltIn) {
+      continue;
+    }
+    
+    char* pathfile = traversePathForFile(args[i]); // or, somewhere in PATH, user-made , so, check for file = argname in PATH.
+    
+    if (pathfile) {
+      printf("%s is %s\n", args[i], pathfile);
+    }
     else {
-      char* pathfile = traversePathForFile(args[i]); // or, somewhere in PATH, user-made , so, check for file = argname in PATH.
-      
-      if (pathfile) {
-        printf("%s is %s\n", args[i], pathfile);
-      }
-      else {
-        printf("%s: not found\n", args[i]);
-      }
+      printf("%s: not found\n", args[i]);
     }
   }
 }
@@ -154,16 +171,6 @@ int builtin_pwd(char **args, int argc) {
     printf("%s\n", cwd);
   }
 }
-
-BuiltInCommand builtins[] = {
-    {"echo", builtin_echo},
-    {"exit", builtin_exit},
-    {"type", builtin_type},
-    {"pwd", builtin_pwd}
-};
-
-int len_builtins = sizeof(builtins) / sizeof(builtins[0]);
-
 
 InputResult capture_input(InputBuffer *input_buffer) {
   if (fgets(input_buffer->buffer, input_buffer->buffer_length, stdin) == NULL) {
