@@ -182,9 +182,22 @@ int builtin_cd(char **args, int argc) {
     return 1;
   }
 
-  if (chdir(args[1]) == -1) {
+  char* home = getenv("HOME");
+  char* path = args[1];
+  
+  if (strcmp(path, "~") == 0) {
+    path = home;
+  }
+
+  if (!path) {
+    printf("cd: HOME not set\n");
+    return 1;
+  }
+
+  if (chdir(path) == -1) {
     printf("cd: %s: No such file or directory\n", args[1]);
   }
+  
   return 0;
 }
 
