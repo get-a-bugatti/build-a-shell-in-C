@@ -209,7 +209,7 @@ int parse_input(char* input, char** args) {
   char current[MAX_ARG_LEN];
   int current_len = 0;
 
-  enum {NORMAL, SINGLE, DOUBLE, SLASH} state = NORMAL;
+  enum {NORMAL, SINGLE, DOUBLE, SLASH, SLASH_IN_DOUBLE} state = NORMAL;
 
   for(int i = 0; input[i] != '\0'; i++) {
     char c = input[i];
@@ -254,6 +254,9 @@ int parse_input(char* input, char** args) {
       if (c == '"') {
         state = NORMAL;
       }
+      else if (c == '\\') {
+        state = SLASH_IN_DOUBLE;
+      }
       else {
         current[current_len++] = c;
       }
@@ -261,6 +264,11 @@ int parse_input(char* input, char** args) {
 
     else if (state == SLASH) {
       state = NORMAL;
+      current[current_len++] = c;
+    }
+
+    else if (state == SLASH_IN_DOUBLE) {
+      state = DOUBLE;
       current[current_len++] = c;
     }
   }
