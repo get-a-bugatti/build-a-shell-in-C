@@ -8,6 +8,7 @@
 
 #define BUFFER_MAX_SIZE 128
 #define ARGS_MAX 32
+#define MAX_ARG_LEN 128
 
 #ifdef _WIN32
 //..
@@ -201,26 +202,85 @@ int builtin_cd(char **args, int argc) {
   return 0;
 }
 
+int parse_input(char* input, char** args) {
+  int arg_index = 0;
+  int char_index = 0;
+
+  char current[MAX_ARG_LEN];
+  int current_len = 0;
+
+  enum {NORMAL, SINGLE, DOUBLE} state = NORMAL;
+
+  for(int i = 0; i < input[i] != '\0'; i++) {
+    char c = input[i];
+
+    if (state == NORMAL) { // not inside Quotes
+      if (c == ' ') {
+        if (current_len > 0) {
+          current[current_len] = '\0';
+
+          if (arg_index > ARGS_MAX) {
+            return -1;
+          }
+
+          args[arg_index++] = strdup(current);
+          current_len = 0;
+        }
+      }
+      else if (c == '\'') {
+        state = SINGLE;
+      }
+      else if (c == '"') {
+        state = DOUBLE;
+      }
+      else {
+        current[current_len++] = c;
+      }
+    }
+
+    else if (state == SINGLE) {
+      if (c == '\'') {
+        state = NORMAL;
+      }
+      else {
+        current[current_len++] = c;
+      }
+    }
+
+    else if (state == DOUBLE) {
+      if (c == '"') {
+        state = NORMAL;
+      }
+      else {
+        current[current_len++] = c;
+      }
+    }
+  }
+
+    // push last argument 
+    if (current_len > 0) {
+      current[current_len] = '\0';
+      args[arg_index++] = strdup(current);
+    }
+
+    args[arg_index] = NULL;
+    return arg_index;
+
+}
+
 InputResult capture_input(InputBuffer *input_buffer) {
   if (fgets(input_buffer->buffer, input_buffer->buffer_length, stdin) == NULL) {
     return INPUT_CAPTURE_ERROR;
   }
   input_buffer->buffer[strlen(input_buffer->buffer) - 1] = '\0';
-
-
-  char* saveptr;
-  char *arg = strtok_r(input_buffer->buffer, " ", &saveptr);
   
   char* args[ARGS_MAX];
-  int argc = 0;
 
-  if (arg == NULL) return INPUT_NO_COMMAND;
-
-  while (arg != NULL && argc < ARGS_MAX) {
-    args[argc++] = arg; 
-    arg = strtok_r(NULL, " ", &saveptr);
+  int argc = parse_input(input_buffer->buffer, args);
+  if (argc == -1) {
+    printf("Can't have more than MAX arguments (32).");
+    return INPUT_NO_COMMAND;
   }
-  args[argc] = NULL;
 
   for(int i = 0; i < len_builtins; i++) {
     if (strcmp(builtins[i].name, args[0]) == 0) {
