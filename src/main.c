@@ -211,7 +211,7 @@ int parse_input(char* input, char** args) {
 
   enum {NORMAL, SINGLE, DOUBLE} state = NORMAL;
 
-  for(int i = 0; i < input[i] != '\0'; i++) {
+  for(int i = 0; input[i] != '\0'; i++) {
     char c = input[i];
 
     if (state == NORMAL) { // not inside Quotes
