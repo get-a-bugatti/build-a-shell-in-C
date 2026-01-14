@@ -3,12 +3,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <ctype.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 
 #define BUFFER_MAX_SIZE 128
-#define ARGS_MAX 32
+#define MAX_TOKENS 128
 #define MAX_ARG_LEN 128
+#define MAX_REDIRS 1024
 
 #ifdef _WIN32
 //..
@@ -61,7 +64,7 @@ char* traversePathForFile(const char* arg) { // two reasons to traverse path - t
   return NULL;
 }
 
-bool executeInPath(char** args, int argc) {
+bool executeInPath(char** args) {
   char* pathfile = traversePathForFile(args[0]);
   if (!pathfile) return false;
 
@@ -100,6 +103,12 @@ typedef enum {
   INPUT_CAPTURE_ERROR,
   INPUT_NO_COMMAND
 } InputResult;
+
+typedef enum {
+  PARSER_SUCCESS,
+  PARSER_ERR_OPERATOR_NO_OPERAND,
+  PARSER_SYNTAX_ERROR_HANDLED
+} ParserResult;
 
 InputBuffer *newInputBuffer() {
   InputBuffer *input_buffer = (InputBuffer *)malloc(sizeof(InputBuffer));
@@ -202,8 +211,90 @@ int builtin_cd(char **args, int argc) {
   return 0;
 }
 
-int parse_input(char* input, char** args) {
+typedef struct {
+  char* filename;
+  int fd_to_redirect;
+  int flags;
+  bool active;
+} RedirectionData;
+
+void executer(char** args, int argc) {
+  for(int i = 0; i < len_builtins; i++) {
+    if (strcmp(builtins[i].name, args[0]) == 0) {
+      builtins[i].func(args, argc);
+      return;
+    }
+  }
+
+  if (executeInPath(args)) {
+    return;
+  }
+
+  fprintf(stderr, "%s: command not found\n", args[0]);
+  return;
+}
+
+ParserResult parser(char **tokens, int tokenc, char **args, int* argc, RedirectionData redirs[], bool* hasRedirs) {
+
+  memset(redirs, 0, sizeof(RedirectionData) * MAX_REDIRS);
+
   int arg_index = 0;
+
+  for(int i = 0; i < tokenc; i++) {
+    
+    char *op_ptr = strchr(tokens[i], '>');
+
+    if (op_ptr != NULL) {
+      char* end_ptr;
+      long fd_val = strtol(tokens[i], &end_ptr, 10);
+
+      int fd = (op_ptr == tokens[i]) ? 1: fd_val;
+
+      *hasRedirs = true;
+      redirs[fd].active = true;
+      redirs[fd].fd_to_redirect = fd;
+
+      // --- Check type (> vs >>) ---
+      if (*(op_ptr + 1) == '>') {
+        redirs[fd].flags = O_WRONLY | O_CREAT | O_APPEND;
+        op_ptr++; // Move past second '>'
+      } else {
+        redirs[fd].flags = O_WRONLY | O_CREAT | O_TRUNC;
+      }
+
+
+      if (*(op_ptr + 1) == '>' || *(op_ptr + 1) == '&' || *(op_ptr + 1) == '|') {
+        fprintf(stderr, "shell: syntax error near unexpected token `%c'\n", *(op_ptr + 1));
+        return PARSER_SYNTAX_ERROR_HANDLED;
+      }
+      // --- FIND FILENAME ---
+      // Case A : Attached (e.g., "12>file.txt")
+      else if (*(op_ptr + 1) != '\0') {
+        redirs[fd].filename = op_ptr + 1;
+      }
+      // Case B : Detached (e.g., "12> file.txt")
+      else if (i + 1 < tokenc) {
+        redirs[fd].filename = tokens[++i]; // Peek and consume next.
+      }
+      else {
+        return PARSER_ERR_OPERATOR_NO_OPERAND;
+      }
+
+      continue;
+    }
+
+    // 2. logic for regular words
+    args[arg_index++] = tokens[i];
+  }
+
+  args[arg_index] = NULL;
+  *argc = arg_index;
+
+  return PARSER_SUCCESS;
+}
+
+int tokenizer(char* input, char** tokens) {
+  int token_index = 0;
   int char_index = 0;
 
   char current[MAX_ARG_LEN];
@@ -218,12 +309,7 @@ int parse_input(char* input, char** args) {
       if (c == ' ') {
         if (current_len > 0) {
           current[current_len] = '\0';
-
-          if (arg_index > ARGS_MAX) {
-            return -1;
-          }
-
-          args[arg_index++] = strdup(current);
+          tokens[token_index++] = strdup(current);
           current_len = 0;
         }
       }
@@ -282,11 +368,11 @@ int parse_input(char* input, char** args) {
     // push last argument 
     if (current_len > 0) {
       current[current_len] = '\0';
-      args[arg_index++] = strdup(current);
+      tokens[token_index++] = strdup(current);
     }
 
-    args[arg_index] = NULL;
-    return arg_index;
+    tokens[token_index] = NULL;
+    return token_index;
 
 }
 
@@ -296,26 +382,66 @@ InputResult capture_input(InputBuffer *input_buffer) {
   }
   input_buffer->buffer[strlen(input_buffer->buffer) - 1] = '\0';
   
-  char* args[ARGS_MAX];
+  char* tokens[MAX_TOKENS];
+  char* args[MAX_TOKENS];
+  int argc;
+  RedirectionData redirs[MAX_REDIRS];
+  bool hasRedirs = false;
 
-  int argc = parse_input(input_buffer->buffer, args);
-  if (argc == -1) {
-    printf("Can't have more than MAX arguments (32).");
-    return INPUT_NO_COMMAND;
-  }
+  int tokenc = tokenizer(input_buffer->buffer, tokens);
 
-  for(int i = 0; i < len_builtins; i++) {
-    if (strcmp(builtins[i].name, args[0]) == 0) {
-      builtins[i].func(args, argc);
-      return INPUT_SUCCESS;
-    }
-  }
+  switch (parser(tokens, tokenc, args, &argc, redirs, &hasRedirs)) {
+    case PARSER_SUCCESS:
+      if (hasRedirs) {
+        pid_t pid = fork();
 
-  if (executeInPath(args, argc)) {
-    return INPUT_SUCCESS;
+        if (pid == 0) {
+          for(int i = 0; i < MAX_REDIRS; i++) {
+            if(redirs[i].active) {
+              int file_des = open(redirs[i].filename, redirs[i].flags, 0644);
+
+              if (file_des < 0) {
+                perror("shell: file");
+                exit(EXIT_FAILURE);
+              }
+
+              if (dup2(file_des, redirs[i].fd_to_redirect) < 0) {
+                perror("shell: dup2");
+                exit(EXIT_FAILURE);
+              }
+
+              close(file_des);
+            }       
+          }
+
+          // execute command here.
+          executer(args, argc);
+
+          // either executer failed or finished.
+          exit(EXIT_FAILURE);
+
+        }
+        else if (pid > 0) {
+          waitpid(pid, NULL, 0);
+        }
+        else {
+          perror("shell: fork");
+        }
+      }
+
+      else {
+        executer(args, argc);
+      }
+
+      break;
+    case PARSER_ERR_OPERATOR_NO_OPERAND:
+      fprintf(stderr, "I think there is no filename supplied.\n");
+      break;
+    case PARSER_SYNTAX_ERROR_HANDLED:
+      break;
   }
   
-  return INPUT_NO_COMMAND;
+  return INPUT_SUCCESS;
 }
 
 int main(int argc, char *argv[]) {
@@ -335,7 +461,6 @@ int main(int argc, char *argv[]) {
       printf("Error reading input from stdin.\n");
       break;
     case INPUT_NO_COMMAND:
-      printf("%s: command not found\n", input_buffer->buffer);
       break;
     }
   }
